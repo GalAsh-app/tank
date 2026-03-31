@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>坦克动荡复刻</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1a1a1a;color:#fff;font-family:system-ui}
+.game{display:flex;justify-content:center;align-items:center;min-height:100vh}
+#canvas{border:3px solid #666;background:#000}
+.ui{position:absolute;top:20px;left:50%;transform:translateX(-50%);text-align:center}
+.ui p{margin:4px;font-size:14px;color:#aaa}
+</style>
+</head>
+<body>
+<div class="ui">
+  <p>玩家1：WASD移动 鼠标发射 | 玩家2：↑↓←→ 空格发射</p>
+  <p>子弹会反弹，打死对方得分</p>
+</div>
+<div class="game">
+<canvas id="canvas" width="800" height="600"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = 800, H = 600;
+
+// 墙壁
+const walls = [
+  {x:100,y:100,w:40,h:400},
+  {x:300,y:50,w:200,h:30},
+  {x:300,y:300,w:200,h:30},
+  {x:660,y:120,w:40,h:360},
+  {x:200,y:450,w:400,h:30},
+];
+
+// 坦克1
+const t1 = {
+  x:150, y:150, w:20, h:28,
+  speed:2.5, rot:0, rotSpeed:0.04,
+  cooldown:0, score:0, color:'#0f9'
+};
+
+// 坦克2
+const t2 = {
+  x:650, y:450, w:20, h:28,
+  speed:2.5, rot:0, rotSpeed:0.04,
+  cooldown:0, score:0, color:'#f34'
+};
+
+let bullets = [];
+const keys = {};
+
+document.addEventListener('keydown',e=>{keys[e.key]=true});
+document.addEventListener('keyup',e=>{keys[e.key]=false});
+canvas.addEventListener('mousedown',()=>shoot(t1));
+
+// 射击
+function shoot(tank){
+  if(tank.cooldown>0) return;
+  tank.cooldown=15;
+  const vx=Math.cos(tank.rot)*4;
+  const vy=Math.sin(tank.rot)*4;
+  bullets.push({
+    x:tank.x+tank.w/2, y:tank.y+tank.h/2,
+    vx,vy,owner:tank, r:3
+  });
+}
+
+// 碰撞检测
+function rectInWall(px,py,w,h){
+  for(let wl of walls){
+    if(px<wl.x+wl.w && px+w>wl.x &&
+       py<wl.y+wl.h && py+h>wl.y) return true;
+  }
+  return false;
+}
+
+// 子弹反弹
+function updateBullet(b){
+  b.x+=b.vx;
+  b.y+=b.vy;
+
+  // 边界反弹
+  if(b.x<5||b.x>W-5) b.vx*=-1;
+  if(b.y<5||b.y>H-5) b.vy*=-1;
+
+  // 墙反弹
+  for(let wl of walls){
+    if(b.x>wl.x&&b.x<wl.x+wl.w&&b.y>wl.y&&b.y<wl.y+wl.h){
+      if(Math.abs(b.vx)>Math.abs(b.vy)) b.vx*=-1;
+      else b.vy*=-1;
+      break;
+    }
+  }
+
+  // 击中坦克1
+  if(b.owner!=t1 && b.x>t1.x && b.x<t1.x+t1.w && b.y>t1.y && b.y<t1.y+t1.h){
+    t2.score++;
+    resetTank(t1);
+    bullets=bullets.filter(o=>o!=b);
+  }
+  // 击中坦克2
+  if(b.owner!=t2 && b.x>t2.x && b.x<t2.x+t2.w && b.y>t2.y && b.y<t2.y+t2.h){
+    t1.score++;
+    resetTank(t2);
+    bullets=bullets.filter(o=>o!=b);
+  }
+}
+
+function resetTank(t){
+  t.x = t==t1 ? 150 : 650;
+  t.y = t==t1 ? 150 : 450;
+}
+
+// 坦克移动
+function updateTank(t,up,down,left,right){
+  let nx=t.x, ny=t.y;
+  if(up) { nx+=Math.cos(t.rot)*t.speed; ny+=Math.sin(t.rot)*t.speed; }
+  if(down) { nx-=Math.cos(t.rot)*t.speed; ny-=Math.sin(t.rot)*t.speed; }
+  if(left) t.rot-=t.rotSpeed;
+  if(right) t.rot+=t.rotSpeed;
+
+  if(!rectInWall(nx,ny,t.w,t.h)){
+    t.x=nx; t.y=ny;
+  }
+  if(t.cooldown>0) t.cooldown--;
+}
+
+function loop(){
+  ctx.fillStyle='#000';
+  ctx.fillRect(0,0,W,H);
+
+  // 画墙
+  ctx.fillStyle='#444';
+  walls.forEach(w=>ctx.fillRect(w.x,w.y,w.w,w.h));
+
+  // 玩家控制
+  updateTank(t1,keys.w,keys.s,keys.a,keys.d);
+  updateTank(t2,keys.ArrowUp,keys.ArrowDown,keys.ArrowLeft,keys.ArrowRight);
+  if(keys[' ']) shoot(t2);
+
+  // 子弹
+  bullets.forEach(updateBullet);
+  ctx.fillStyle='#fff';
+  bullets.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill()});
+
+  // 画坦克
+  function drawTank(t){
+    ctx.save();
+    ctx.translate(t.x+t.w/2,t.y+t.h/2);
+    ctx.rotate(t.rot);
+    ctx.fillStyle=t.color;
+    ctx.fillRect(-t.w/2,-t.h/2,t.w,t.h);
+    ctx.fillRect(0,-2,12,4);
+    ctx.restore();
+  }
+  drawTank(t1);
+  drawTank(t2);
+
+  // 分数
+  ctx.fillStyle='#fff';
+  ctx.font='24px sans-serif';
+  ctx.fillText(t1.score,100,40);
+  ctx.fillText(t2.score,700,40);
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
